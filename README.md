@@ -165,31 +165,29 @@ Both authentication methods use the same MongoDB `users` collection.
 4. The client sends the token as a Bearer token to protected endpoints.
 5. The backend verifies the signature and expiry before returning user data.
 
-## Deployment configuration
+## Deploy on Render
 
-The code supports separate frontend and backend hosting.
+The repository includes a `render.yaml` Blueprint for a single-service deployment. Render builds the Vite frontend and starts the Express server, which serves both the frontend and API from the same origin. MongoDB Atlas remains the persistent database.
 
-### Backend service
+### Create the service
 
-Set the backend service root directory to `src/backend`. Configure these environment variables in the hosting dashboard:
+1. Sign in to Render and choose **New → Blueprint**.
+2. Connect the GitHub repository `Khanjan2805/authlab`.
+3. Select the `main` branch and allow Render to read `render.yaml`.
+4. Review the service named `authlab` and create it.
+5. In the Render service environment settings, add `MONGO_URI` with your MongoDB Atlas connection string. Keep the database username/password private. The Blueprint generates independent `SESSION_SECRET` and `JWT_SECRET` values.
+6. Confirm that MongoDB Atlas Network Access allows the Render service to connect. For a quick learning deployment, a broad allowlist may work, but a restricted network policy is preferable where supported.
+7. Wait for the first deployment to finish. The `/health` endpoint should return JSON with `status: "ok"`.
 
-- `NODE_ENV=production`
-- `MONGO_URI`
-- `SESSION_SECRET`
-- `JWT_SECRET`
-- `CLIENT_ORIGIN` (the exact deployed frontend origin, including `https://`)
+The Blueprint sets `NODE_ENV=production`, builds the React app and serves it from the Express service. The frontend uses the same-origin `/api` path in production, so no separate frontend API host is required. Production session cookies are HttpOnly, Secure, and SameSite=Lax.
 
-Use `npm install` as the build command and `npm start` as the start command. The backend enables secure, cross-site session cookies in production and trusts the hosting proxy.
+### Build and start commands
 
-### Frontend service
+- Build: `npm install && npm --prefix src/backend install && npm run build`
+- Start: `npm --prefix src/backend start`
+- Health check: `/health`
 
-Set the frontend root directory to the repository root. Use:
-
-- Build command: `npm install && npm run build`
-- Publish directory: `dist`
-- Build environment variable: `VITE_API_URL=https://<your-backend-host>/api`
-
-After deploying, set the backend's `CLIENT_ORIGIN` to the frontend's exact public URL. Redeploy the frontend after setting `VITE_API_URL`.
+For local development, the frontend defaults to `http://localhost:5000/api`; the backend remains at `http://localhost:5000` and Vite runs at `http://localhost:5173`.
 
 ## Security notes and learning scope
 
