@@ -199,10 +199,12 @@ router.post("/logout", (req, res) => {
     }
 
     // Clear session cookie
+    const isProduction = process.env.NODE_ENV === "production";
+
     res.clearCookie("authlab.sid", {
       httpOnly: true,
-      secure: false,
-      sameSite: "lax",
+      secure: isProduction,
+      sameSite: isProduction ? "none" : "lax",
       path: "/"
     });
 
