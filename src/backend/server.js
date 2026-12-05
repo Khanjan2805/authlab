@@ -33,17 +33,13 @@ const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-app.use(cors({
-  origin(origin, callback) {
-    // Same-origin requests and server-to-server health checks do not need CORS.
-    if (!origin || allowedOrigins.includes(origin)) {
-      return callback(null, true);
-    }
-
-    return callback(new Error("Origin not allowed by CORS"));
-  },
-  credentials: true
-}));
+// The deployed frontend and API share one origin, so CORS is only needed locally.
+if (!isProduction) {
+  app.use(cors({
+    origin: allowedOrigins,
+    credentials: true
+  }));
+}
 
 app.use(express.json());
 
