@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: authlab
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm --prefix src/backend install && npm run build
+    startCommand: npm --prefix src/backend start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: JWT_SECRET
+        generateValue: true
