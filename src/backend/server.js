@@ -87,12 +87,12 @@ const startServer = async () => {
   if (existsSync(frontendIndexPath)) {
     app.use(express.static(frontendDistPath));
 
-    app.get("*", (req, res, next) => {
-      if (req.path.startsWith("/api/") || req.path === "/health") {
-        return next();
+    app.use((req, res, next) => {
+      if (req.method === "GET" && !req.path.startsWith("/api/") && req.path !== "/health") {
+        return res.sendFile(frontendIndexPath);
       }
 
-      return res.sendFile(frontendIndexPath);
+      return next();
     });
   } else {
     app.get("/", (req, res) => {
