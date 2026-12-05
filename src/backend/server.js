@@ -1,7 +1,3 @@
-
-
-
-
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -15,51 +11,70 @@ import tokenRoutes from "./routes/tokenRoutes.js";
 dotenv.config();
 
 const app = express();
+const isProduction = process.env.NODE_ENV === "production";
 
-// CORS Configuration
+const requiredEnv = ["MONGO_URI", "SESSION_SECRET", "JWT_SECRET"];
+const missingEnv = requiredEnv.filter((key) => !process.env[key]);
+
+if (missingEnv.length > 0) {
+  throw new Error(`Missing required environment variables: ${missingEnv.join(", ")}`);
+}
+
+// Render terminates HTTPS at its proxy. Trust the proxy so secure cookies work.
+if (isProduction) {
+  app.set("trust proxy", 1);
+}
+
+// Allow the local Vite origin or one/more comma-separated deployed frontend origins.
+const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 app.use(cors({
-  origin: "http://localhost:5173",
+  origin(origin, callback) {
+    // Requests without an Origin header (for example, health checks) are allowed.
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    return callback(new Error("Origin not allowed by CORS"));
+  },
   credentials: true
 }));
 
-// Parse JSON request bodies
 app.use(express.json());
 
-// SESSION AUTHENTICATION CONFIGURATION
 app.use(session({
   name: "authlab.sid",
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-
   store: MongoStore.create({
     mongoUrl: process.env.MONGO_URI,
     collectionName: "sessions"
   }),
-
   cookie: {
     httpOnly: true,
-    secure: false,
-    sameSite: "lax",
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
     maxAge: 24 * 60 * 60 * 1000
   }
 }));
 
-// SESSION AUTHENTICATION ROUTES
 app.use("/api/auth", authRoutes);
-
-// JWT TOKEN AUTHENTICATION ROUTES
 app.use("/api/token", tokenRoutes);
 
-// Home Route
 app.get("/", (req, res) => {
   res.send("AuthLab Backend is running!");
 });
 
-// Server Configuration
+app.get("/health", (req, res) => {
+  res.status(200).json({ status: "ok", service: "authlab-api" });
+});
+
 const PORT = process.env.PORT || 5000;
 
-// Start Server
 const startServer = async () => {
   await connectDB();
 
