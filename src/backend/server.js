@@ -3,6 +3,9 @@ import cors from "cors";
 import dotenv from "dotenv";
 import session from "express-session";
 import MongoStore from "connect-mongo";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
 
 import connectDB from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
@@ -20,12 +23,11 @@ if (missingEnv.length > 0) {
   throw new Error(`Missing required environment variables: ${missingEnv.join(", ")}`);
 }
 
-// Render terminates HTTPS at its proxy. Trust the proxy so secure cookies work.
 if (isProduction) {
+  // Render terminates HTTPS at its proxy.
   app.set("trust proxy", 1);
 }
 
-// Allow the local Vite origin or one/more comma-separated deployed frontend origins.
 const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
   .split(",")
   .map((origin) => origin.trim())
@@ -33,7 +35,7 @@ const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173")
 
 app.use(cors({
   origin(origin, callback) {
-    // Requests without an Origin header (for example, health checks) are allowed.
+    // Same-origin requests and server-to-server health checks do not need CORS.
     if (!origin || allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
@@ -57,7 +59,7 @@ app.use(session({
   cookie: {
     httpOnly: true,
     secure: isProduction,
-    sameSite: isProduction ? "none" : "lax",
+    sameSite: "lax",
     maxAge: 24 * 60 * 60 * 1000
   }
 }));
@@ -65,21 +67,39 @@ app.use(session({
 app.use("/api/auth", authRoutes);
 app.use("/api/token", tokenRoutes);
 
-app.get("/", (req, res) => {
-  res.send("AuthLab Backend is running!");
+app.get("/health", (req, res) => {
+  res.status(200).json({ status: "ok", service: "authlab" });
 });
 
-app.get("/health", (req, res) => {
-  res.status(200).json({ status: "ok", service: "authlab-api" });
-});
+// In production, serve the built Vite app and API from one origin.
+// This keeps session cookies first-party and avoids cross-site cookie restrictions.
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const frontendDistPath = path.resolve(currentDir, "../../dist");
+const frontendIndexPath = path.join(frontendDistPath, "index.html");
+
+if (existsSync(frontendIndexPath)) {
+  app.use(express.static(frontendDistPath));
+
+  app.use((req, res, next) => {
+    if (req.method === "GET" && !req.path.startsWith("/api/") && req.path !== "/health") {
+      return res.sendFile(frontendIndexPath);
+    }
+
+    return next();
+  });
+} else {
+  app.get("/", (req, res) => {
+    res.send("AuthLab API is running. Build the frontend to serve the web app.");
+  });
+}
 
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
   await connectDB();
 
-  app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`AuthLab server running on port ${PORT}`);
   });
 };
 
