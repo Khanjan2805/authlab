@@ -3,6 +3,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import session from "express-session";
 import MongoStore from "connect-mongo";
+import mongoose from "mongoose";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
@@ -43,23 +44,6 @@ if (!isProduction) {
 
 app.use(express.json());
 
-app.use(session({
-  name: "authlab.sid",
-  secret: process.env.SESSION_SECRET,
-  resave: false,
-  saveUninitialized: false,
-  store: MongoStore.create({
-    mongoUrl: process.env.MONGO_URI,
-    collectionName: "sessions"
-  }),
-  cookie: {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: "lax",
-    maxAge: 24 * 60 * 60 * 1000
-  }
-}));
-
 app.use("/api/auth", authRoutes);
 app.use("/api/token", tokenRoutes);
 
@@ -68,7 +52,6 @@ app.get("/health", (req, res) => {
 });
 
 // In production, serve the built Vite app and API from one origin.
-// This keeps session cookies first-party and avoids cross-site cookie restrictions.
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const frontendDistPath = path.resolve(currentDir, "../../dist");
 const frontendIndexPath = path.join(frontendDistPath, "index.html");
@@ -92,11 +75,37 @@ if (existsSync(frontendIndexPath)) {
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
+  // Establish one MongoDB connection first. Mongoose handles and reports
+  // initial connection failures before Express or the session store starts.
   await connectDB();
+
+  // Reuse Mongoose's connected MongoClient instead of opening a second
+  // independent connection from connect-mongo.
+  const mongoClient = mongoose.connection.getClient();
+
+  app.use(session({
+    name: "authlab.sid",
+    secret: process.env.SESSION_SECRET,
+    resave: false,
+    saveUninitialized: false,
+    store: MongoStore.create({
+      client: mongoClient,
+      collectionName: "sessions"
+    }),
+    cookie: {
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: "lax",
+      maxAge: 24 * 60 * 60 * 1000
+    }
+  }));
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`AuthLab server running on port ${PORT}`);
   });
 };
 
-startServer();
+startServer().catch((error) => {
+  console.error("AuthLab startup failed:", error);
+  process.exit(1);
+});
